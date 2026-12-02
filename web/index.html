@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#151516">
+  <title>AnomalyLab — Kiểm định bề mặt</title>
+  <link rel="stylesheet" href="/assets/studio.css?v=2">
+  <script type="module" src="/assets/studio.mjs?v=4"></script>
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="#inspect" aria-label="AnomalyLab, kiểm định">
+      <span class="logomark" aria-hidden="true"><i></i><b></b></span>
+      <span>Anomaly<span class="brand-accent">Lab</span></span>
+    </a>
+    <nav class="navigation" aria-label="Chế độ làm việc">
+      <a href="#inspect" data-nav="inspect" aria-current="page">Kiểm định</a>
+      <a href="#compare" data-nav="compare">Đối chiếu</a>
+      <a href="#calibrate" data-nav="calibrate">Hiệu chỉnh</a>
+      <a href="#benchmark" data-nav="benchmark">Thực nghiệm</a>
+      <a href="#report" data-nav="report">Báo cáo</a>
+    </nav>
+    <button class="engine" id="engine" type="button" aria-haspopup="dialog" title="Cài đặt suy luận"><i></i> Suy luận trên CPU · <span>Cài đặt</span></button>
+  </header>
+  <dialog id="settings" aria-labelledby="settings-title">
+    <form method="dialog" class="settings-body">
+      <h2 id="settings-title">Cài đặt suy luận</h2>
+      <label class="check"><input type="checkbox" id="use-cache" checked>
+        <span><strong>Dùng kết quả tính sẵn cho ảnh mẫu</strong>
+        <small>Kết quả được tính bằng mô hình thật lúc khởi động; độ trễ hiển thị là số đo thật của lần tính đó. Tắt để mỗi lần bấm Quét đều chạy lại mô hình thật.</small></span></label>
+      <div class="settings-row">
+        <button type="button" id="warmup-run">↻ Chạy lại toàn bộ ảnh mẫu bằng mô hình thật</button>
+        <p class="quiet" id="warmup-status">–</p>
+      </div>
+      <p class="quiet">Ảnh tự nạp luôn chạy trực tiếp bằng mô hình thật.</p>
+      <div class="settings-actions"><button value="close" class="primary">Đóng</button></div>
+    </form>
+  </dialog>
+
+  <main>
+    <div class="page-title">
+      <div><h1 id="page-title">Kiểm định bề mặt</h1><p id="page-context">MVTec AD · Đọc ảnh mẫu…</p></div>
+      <div class="actions" id="actions">
+        <button id="upload-control" type="button">↑ <span>Nạp ảnh</span></button>
+        <input type="file" id="upload" accept="image/*" multiple hidden>
+        <button id="folder-control" type="button">Nạp thư mục</button>
+        <input type="file" id="folder-upload" webkitdirectory multiple hidden>
+        <button id="stop-lot" type="button" hidden>Dừng sau ảnh này</button>
+        <button id="run-lot" class="primary" disabled>▷ <span>Quét cả lô</span></button>
+      </div>
+    </div>
+    <div id="notice" class="notice" role="status" hidden></div>
+
+    <section id="page-inspect" aria-labelledby="page-title">
+      <div class="metrics" id="metrics">
+        <div><span>Ảnh trong lô</span><strong>–</strong></div><div><span>Kết luận đạt</span><strong>–</strong></div>
+        <div><span>Kết luận lỗi</span><strong>–</strong></div><div><span>Cần xem lại</span><strong>–</strong></div>
+      </div>
+      <div class="lot-mode">
+        <label for="batch-mode">Cách quét</label>
+        <select id="batch-mode"><option value="single">Mô hình đang chọn</option><option value="all">Đồng kiểm nhiều mô hình</option></select>
+        <span id="batch-mode-info" class="quiet"></span>
+      </div>
+      <div class="workbench">
+        <aside class="panel queue">
+          <div class="panel-heading"><h2>Hàng kiểm định</h2><button id="export" class="flat" disabled title="Xuất kết quả CSV">↓ CSV</button></div>
+          <div class="queue-controls">
+            <label class="sr-only" for="lot">Lô ảnh mẫu</label><select id="lot"></select>
+            <label class="sr-only" for="queue-filter">Lọc theo kết luận</label>
+            <select id="queue-filter">
+              <option value="all">Tất cả ảnh</option><option value="fail">Kết luận lỗi</option>
+              <option value="pass">Đạt</option><option value="review">Cần xem lại</option><option value="idle">Chưa kiểm</option>
+              <option value="fp">Báo nhầm</option><option value="fn">Bỏ sót</option><option value="reviewed">Đã duyệt tay</option>
+            </select>
+          </div>
+          <ol id="queue-rows" aria-label="Ảnh trong lô"></ol>
+        </aside>
+
+        <div class="panel viewer">
+          <div class="panel-heading viewer-heading">
+            <div><p class="case-sequence" id="case-id"></p><h2 id="case-title">Ảnh kiểm định</h2></div>
+            <div class="viewer-actions"><button id="previous-case" class="flat" aria-label="Ảnh trước" disabled>‹</button>
+              <button id="next-case" class="flat" aria-label="Ảnh tiếp theo" disabled>›</button>
+              <button id="inspect-one" class="flat" disabled>▷ Quét ảnh</button></div>
+          </div>
+          <div class="stage" id="stage">
+            <figure>
+              <figcaption>Mẫu bình thường</figcaption>
+              <div class="scanframe" id="reference-view"></div>
+            </figure>
+            <figure>
+              <figcaption id="source-label">Ảnh đang kiểm</figcaption>
+              <div class="scanframe" id="source-view"></div>
+            </figure>
+            <figure>
+              <figcaption id="map-label">Kết quả mô hình</figcaption>
+              <div class="scanframe" id="map-view"></div>
+            </figure>
+          </div>
+          <div class="viewer-tools">
+            <div class="segments" aria-label="Lớp hiển thị" id="layer-controls">
+              <button data-layer="heat" aria-pressed="true">Bản đồ nhiệt</button>
+              <button data-layer="mask" aria-pressed="false" disabled>Nhãn chuẩn</button>
+              <button data-layer="wipe" aria-pressed="false" disabled>Soi trượt</button>
+            </div>
+            <button class="flat" id="reset-zoom" hidden>Về toàn ảnh</button><label class="check"><input type="checkbox" id="show-boxes" checked> Khung vùng</label>
+          </div>
+          <div id="wipe-controls" class="wipe-controls" hidden>
+            <label for="wipe-position">Ranh giới ảnh gốc / bản đồ nhiệt</label>
+            <input id="wipe-position" type="range" min="0" max="100" value="50">
+          </div>
+          <div class="viewer-footer"><span id="case-path">Chọn ảnh để phân tích</span><span id="map-key"></span><button id="jump-review" class="flat" disabled>Duyệt ca ↓</button></div>
+        </div>
+
+        <aside class="panel verdict">
+          <div class="panel-heading"><h2>Kết quả</h2></div>
+          <div id="verdict-content" aria-live="polite"><p class="quiet">Đang đọc lô mẫu…</p></div>
+          <div class="control-stack">
+            <label for="bundle">Gói mô hình</label><select id="bundle"></select>
+            <label for="method">Phương pháp chọn ngưỡng</label><select id="method"></select>
+            <label for="alpha">Mục tiêu báo nhầm <output id="alpha-value" for="alpha">5%</output></label>
+            <input type="range" id="alpha" min="0.5" max="20" step="0.5" value="5">
+          </div>
+          <div class="region-section"><h3>Vùng lỗi được khoanh</h3><div id="regions"></div></div><div class="distribution-mini" id="reference-plot" hidden></div>
+        </aside>
+      </div>
+      <div class="queue-summary" id="ground-summary" aria-live="polite"></div>
+      <section class="panel review-panel" aria-labelledby="review-title">
+        <div class="panel-heading"><h2 id="review-title">Duyệt ca đang chọn</h2><span id="review-state" class="quiet"></span></div>
+        <div id="review-signals"></div>
+        <div class="review-form">
+          <label for="review-note">Ghi chú</label><input id="review-note" type="text" maxlength="240" placeholder="Vị trí lỗi hoặc lý do duyệt">
+          <div><button type="button" data-review="pass">Xác nhận đạt</button>
+            <button type="button" data-review="fail">Xác nhận lỗi</button>
+            <button type="button" data-review="clear" class="flat">Xóa duyệt</button></div>
+        </div>
+      </section>
+    </section>
+
+    <section id="page-compare" aria-labelledby="page-title" hidden>
+      <div class="compare-top">
+        <div class="panel compare-source" id="compare-source"></div>
+        <div class="panel compare-pick">
+          <div class="panel-heading"><h2>Chọn ảnh đối chiếu</h2><button id="compare-run" class="primary" disabled>▷ Chạy đối chiếu</button></div>
+          <div class="compare-strip" id="compare-strip"></div>
+          <p class="quiet compare-note" id="compare-note"></p>
+        </div>
+      </div>
+      <div class="compare-grid" id="compare-grid"></div>
+    </section>
+
+    <section id="page-calibrate" aria-labelledby="page-title" hidden>
+      <div class="lab-grid">
+        <article class="panel chart-panel">
+          <div class="panel-heading"><h2>Phân phối điểm bất thường</h2></div>
+          <div class="chart-legend"><span><i></i> Mẫu hiệu chỉnh gốc</span><span><i></i> Ảnh đạt từ lô tiếp theo</span></div>
+          <canvas id="distribution" role="img" aria-label="Phân phối điểm bất thường và ngưỡng trước, sau"></canvas>
+          <div class="viewer-footer" id="chart-caption"></div>
+        </article>
+        <aside class="panel replay">
+          <div class="panel-heading"><h2>Phát lại lô kiểm thử</h2></div>
+          <div class="control-stack">
+            <label for="replay-bundle">Gói mô hình</label><select id="replay-bundle"></select>
+            <label for="replay-n">Ảnh đạt để đo thay đổi <output id="replay-value" for="replay-n">14</output></label>
+            <input id="replay-n" type="range" min="3" max="25" value="14">
+            <button id="replay-run" class="primary">▷ Phát lại</button>
+          </div>
+          <div id="replay-result" aria-live="polite"></div>
+        </aside>
+      </div>
+      <div class="panel calibration-table"><div class="panel-heading"><h2>Đo trên tập giữ riêng</h2></div><div id="calibration-rates"></div></div>
+    </section>
+
+    <section id="page-benchmark" aria-labelledby="page-title" hidden>
+      <div class="panel benchmark-panel">
+        <div class="panel-heading"><h2>Độ phân biệt và định vị</h2>
+          <label for="benchmark-dataset" class="sr-only">Bộ dữ liệu</label>
+          <select id="benchmark-dataset"></select>
+        </div>
+        <div id="benchmark-table" class="table-wrap"></div>
+      </div>
+    </section>
+    <section id="page-report" aria-labelledby="page-title" hidden>
+      <div class="panel">
+        <div class="panel-heading"><h2>Biên bản kiểm định</h2><div class="actions">
+          <button id="report-csv" class="flat" disabled>↓ CSV</button>
+          <button id="report-html" class="primary" disabled>↓ Báo cáo kèm ảnh</button>
+        </div></div>
+        <div id="report-body" class="report-body"></div>
+      </div>
+    </section>
+    <noscript><p class="notice">Bật JavaScript để chạy bàn kiểm định AnomalyLab.</p></noscript>
+  </main>
+  <footer><span>AnomalyLab · Phát hiện bất thường công nghiệp</span><span id="footer-status">Đang nối bộ suy luận…</span></footer>
+</body>
+</html>
